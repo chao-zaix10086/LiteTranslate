@@ -18,8 +18,7 @@ namespace LiteTranslate
 
         private NotifyIcon tray;
         private ContextMenuStrip trayMenu;
-        private Timer trayClickTimer;
-        private bool trayClickPending;
+        private DateTime lastTrayClickUtc = DateTime.MinValue;
         private ToolStripMenuItem engineMenu;
         private ToolStripMenuItem[] engineItems;
         private ToolTip tip;
@@ -782,35 +781,28 @@ namespace LiteTranslate
             tray.ContextMenuStrip = trayMenu;
             tray.Visible = true;
             tray.MouseClick += TrayMouseClick;
-
-            trayClickTimer = new Timer();
-            trayClickTimer.Interval = 180;
-            trayClickTimer.Tick += TrayClickTimer_Tick;
             UpdateEngineChecks();
         }
 
         private void TrayMouseClick(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
-            if (trayClickPending)
-            {
-                // The second click of a double-click: treat the pair as one toggle.
-                trayClickTimer.Stop();
-                trayClickPending = false;
-                ToggleWindow();
-                return;
-            }
-            trayClickPending = true;
-            trayClickTimer.Stop();
-            trayClickTimer.Start();
+            // React immediately to a single click. A second click that arrives
+            // within the double-click window is ignored, so a quick double-click
+            // still toggles the window only once.
+            DateTime now = DateTime.UtcNow;
+            if ((now - lastTrayClickUtc).TotalMilliseconds < 350) return;
+            lastTrayClickUtc = now;
+            ToggleTrayWindow();
         }
 
-        private void TrayClickTimer_Tick(object sender, EventArgs e)
+        private void ToggleTrayWindow()
         {
-            trayClickTimer.Stop();
-            if (!trayClickPending) return;
-            trayClickPending = false;
-            ToggleWindow();
+            // A tray click is a pure visibility toggle. Do not depend on which
+            // window is foreground: clicking the notification area normally
+            // changes the foreground window before this handler runs.
+            if (Visible) HideWindow();
+            else ShowWindow(true);
         }
 
         internal static string DesktopShortcutPath
@@ -1236,12 +1228,6 @@ namespace LiteTranslate
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            if (trayClickTimer != null)
-            {
-                trayClickTimer.Stop();
-                trayClickTimer.Dispose();
-                trayClickTimer = null;
-            }
             if (tray != null)
             {
                 tray.Visible = false;

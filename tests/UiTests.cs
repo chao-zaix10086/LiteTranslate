@@ -84,6 +84,8 @@ namespace LiteTranslateUiTests
             Check("footer shows hotkey", footer.Text.Contains(hotkeyText ?? "###"), "footer=" + footer.Text);
 
             // Placeholder only returns when the input is empty AND unfocused; clicking it focuses and exposes the caret.
+            form.ShowWindow(false);
+            Pump(120);
             output.Focus();
             Pump(80);
             Check("unfocused empty input shows placeholder", !input.Focused && inputHint.Visible,
@@ -230,17 +232,31 @@ namespace LiteTranslateUiTests
 
             MethodInfo trayClick = typeof(MainForm).GetMethod("TrayMouseClick", BindingFlags.Instance | BindingFlags.NonPublic);
             trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
-            Pump(350);
+            Pump(80);
             Check("single left click on tray shows hidden window", form.Visible);
+
+            // Clicking the tray icon again while the window is visible must hide it,
+            // regardless of which window currently has the foreground.
+            Pump(320);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
+            Pump(100);
+            Check("single left click on tray hides visible window", !form.Visible);
+
+            Pump(320);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
+            Pump(100);
+            Check("single left click on tray shows window again", form.Visible);
+            Pump(300);
 
             // A quick double-click must still toggle only once (otherwise the second click would hide it again).
             InvokeProcessCmdKey(Keys.Escape);
             Pump(100);
             trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
-            Pump(30);
+            Pump(40);
             trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
-            Pump(350);
+            Pump(150);
             Check("quick double click on tray toggles only once and shows window", form.Visible);
+            Pump(250);
 
             // A right click should not go through the left-click toggle path.
             InvokeProcessCmdKey(Keys.Escape);
