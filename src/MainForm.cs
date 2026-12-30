@@ -169,7 +169,20 @@ namespace LiteTranslate
             inputBox.HideSelection = false;
             inputBox.TextChanged += delegate
             {
+                inputHint.Visible = inputBox.TextLength == 0 && !inputBox.Focused;
+            };
+            inputBox.GotFocus += delegate
+            {
+                // Never cover the native caret with the placeholder overlay.
+                inputHint.Visible = false;
+                inputPanel.BorderColor = Color.FromArgb(147, 197, 253);
+                inputPanel.Invalidate();
+            };
+            inputBox.LostFocus += delegate
+            {
                 inputHint.Visible = inputBox.TextLength == 0;
+                inputPanel.BorderColor = Theme.Border;
+                inputPanel.Invalidate();
             };
             inputPanel.Controls.Add(inputBox);
 
@@ -181,7 +194,10 @@ namespace LiteTranslate
             inputHint.AutoSize = false;
             inputHint.UseMnemonic = false;
             inputHint.Cursor = Cursors.IBeam;
-            inputHint.Click += delegate { inputBox.Focus(); };
+            inputHint.MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) inputBox.Focus();
+            };
             inputPanel.Controls.Add(inputHint);
             inputHint.BringToFront();
 

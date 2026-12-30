@@ -67,7 +67,9 @@ namespace LiteTranslateUiTests
             RoundedPanel inputPanel = (RoundedPanel)Field("inputPanel");
             RoundedPanel outputPanel = (RoundedPanel)Field("outputPanel");
 
-            Check("input hint visible when empty", inputHint.Visible);
+            Check("input box is focused after showing window", input.Focused, "Focused=" + input.Focused);
+            Check("focused empty input hides placeholder so the caret is visible", !inputHint.Visible,
+                "hintVisible=" + inputHint.Visible);
             Check("copy disabled while output empty", !btnCopy.Enabled);
             Check("initial status", status.Text == "就绪", "status=" + status.Text);
 
@@ -80,6 +82,19 @@ namespace LiteTranslateUiTests
             Label footer = (Label)Field("footerLabel");
             Check("global hotkey registered", hotkeyRegistered, "hotkey=" + hotkeyText);
             Check("footer shows hotkey", footer.Text.Contains(hotkeyText ?? "###"), "footer=" + footer.Text);
+
+            // Placeholder only returns when the input is empty AND unfocused; clicking it focuses and exposes the caret.
+            output.Focus();
+            Pump(80);
+            Check("unfocused empty input shows placeholder", !input.Focused && inputHint.Visible,
+                "inFocused=" + input.Focused + " hintVisible=" + inputHint.Visible);
+            MethodInfo labelMouseDown = typeof(Control).GetMethod("OnMouseDown", BindingFlags.Instance | BindingFlags.NonPublic);
+            labelMouseDown.Invoke(inputHint, new object[] { new MouseEventArgs(MouseButtons.Left, 1, 6, 6, 0) });
+            Pump(100);
+            Check("clicking empty input placeholder focuses input and hides placeholder",
+                input.Focused && !inputHint.Visible, "inFocused=" + input.Focused + " hintVisible=" + inputHint.Visible);
+            Check("focused input shows blue focus border",
+                inputPanel.BorderColor == Color.FromArgb(147, 197, 253), "border=" + inputPanel.BorderColor);
 
             TakeShot("ui-empty.png");
 
@@ -121,7 +136,13 @@ namespace LiteTranslateUiTests
             btnClear.PerformClick();
             Pump(80);
             Check("clear empties input and output", input.Text.Length == 0 && output.Text.Length == 0, "in=" + input.Text.Length + " out=" + output.Text.Length);
-            Check("hints return after clear", inputHint.Visible && outputHint.Visible);
+            Check("output placeholder returns after clear", outputHint.Visible);
+            Check("focused empty input stays free of placeholder after clear", !inputHint.Visible && input.Focused,
+                "inFocused=" + input.Focused + " hintVisible=" + inputHint.Visible);
+            output.Focus();
+            Pump(80);
+            Check("empty input placeholder returns when it loses focus", inputHint.Visible && !input.Focused,
+                "inFocused=" + input.Focused + " hintVisible=" + inputHint.Visible);
 
             // Translation 2: Chinese -> English via Ctrl+Enter shortcut.
             input.Text = "你好，世界！这是一个轻量翻译测试。";
