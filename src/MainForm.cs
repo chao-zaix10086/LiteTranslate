@@ -50,6 +50,7 @@ namespace LiteTranslate
         private IntPtr lastForeground = IntPtr.Zero;
         private bool hotkeyRegistered;
         private string hotkeyText;
+        private bool roundedByDwm;
 
         public MainForm(AppConfig cfg)
         {
@@ -71,6 +72,7 @@ namespace LiteTranslate
             if (appIcon != null) Icon = appIcon;
 
             InitializeControls();
+            MinimumSize = new Size(Theme.S(440), Theme.S(380));
             ApplyInitialBounds();
             TopMost = config.TopMost;
             ApplyDirectionStyles();
@@ -354,7 +356,20 @@ namespace LiteTranslate
             btnClear.SetBounds(W - pad - clearW, dirY, clearW, dirH);
 
             int inputY = Theme.S(80);
-            int inputH = Theme.S(88);
+            int actionH = Theme.S(34);
+            int vgap = Theme.S(8);
+            int footerArea = Theme.S(36);
+            // Extra vertical room is shared by the input and output panels, so
+            // enlarging the window lets long source text and its translation
+            // both stay visible without scrolling as much.
+            int flexible = H - inputY - actionH - footerArea - vgap * 2;
+            if (flexible < Theme.S(200)) flexible = Theme.S(200);
+            int inputMin = Theme.S(88);
+            int outputMin = Theme.S(110);
+            int inputH = (int)Math.Round(flexible * 0.42);
+            if (inputH < inputMin) inputH = inputMin;
+            if (inputH > flexible - outputMin) inputH = Math.Max(inputMin, flexible - outputMin);
+
             inputPanel.SetBounds(pad, inputY, W - pad * 2, inputH);
             int innerPadX = Theme.S(12);
             int innerPadY = Theme.S(9);
@@ -362,8 +377,7 @@ namespace LiteTranslate
             inputBox.Bounds = inputRect;
             inputHint.Bounds = inputRect;
 
-            int actionY = Theme.S(176);
-            int actionH = Theme.S(34);
+            int actionY = inputY + inputH + vgap;
             int translateW = Theme.S(96);
             int copyW = Theme.S(64);
             int actionGap = Theme.S(8);
@@ -372,10 +386,10 @@ namespace LiteTranslate
             statusLabel.SetBounds(pad, actionY, Math.Max(Theme.S(40), btnCopy.Left - pad - actionGap), actionH);
 
             int footerH = Theme.S(18);
-            footerLabel.SetBounds(pad, H - Theme.S(24), W - pad * 2, footerH);
+            footerLabel.SetBounds(pad, H - Theme.S(24), W - pad * 2 - Theme.S(18), footerH);
 
-            int outputY = Theme.S(218);
-            int outputH = Math.Max(Theme.S(60), H - outputY - Theme.S(36));
+            int outputY = actionY + actionH + vgap;
+            int outputH = Math.Max(Theme.S(40), H - outputY - footerArea);
             outputPanel.SetBounds(pad, outputY, W - pad * 2, outputH);
             Rectangle outputRect = new Rectangle(innerPadX, innerPadY, outputPanel.Width - innerPadX * 2, outputPanel.Height - innerPadY * 2);
             outputBox.Bounds = outputRect;
@@ -384,21 +398,33 @@ namespace LiteTranslate
 
         private void ApplyInitialBounds()
         {
-            Size = new Size(Theme.S(440), Theme.S(380));
+            double logicalW = config.WindowWidth;
+            double logicalH = config.WindowHeight;
+            if (logicalW < 440.0) logicalW = 440.0;
+            if (logicalH < 380.0) logicalH = 380.0;
+
+            int w = Math.Max(Theme.S(440), (int)Math.Round(logicalW * Theme.Scale));
+            int h = Math.Max(Theme.S(380), (int)Math.Round(logicalH * Theme.Scale));
+            Rectangle virtualScreen = SystemInformation.VirtualScreen;
+            if (w > virtualScreen.Width) w = virtualScreen.Width;
+            if (h > virtualScreen.Height) h = virtualScreen.Height;
+            Size = new Size(w, h);
+
             bool placed = false;
             if (config.HasPosition)
             {
-                Rectangle saved = new Rectangle(config.Left, config.Top, Width, Height);
-                Rectangle desired = new Rectangle(saved.X, saved.Y, saved.Width, saved.Height);
-                foreach (Screen screen in Screen.AllScreens)
+                Point probe = new Point(config.Left + Math.Min(Width / 2, Theme.S(100)),
+                    config.Top + Math.Min(Height / 2, Theme.S(100)));
+                Screen screen = Screen.FromPoint(probe);
+                Rectangle wa = screen.WorkingArea;
+                Rectangle desired = new Rectangle(config.Left, config.Top, Width, Height);
+                Rectangle intersection = Rectangle.Intersect(desired, wa);
+                if (intersection.Width >= Theme.S(120) && intersection.Height >= Theme.S(80))
                 {
-                    Rectangle intersection = Rectangle.Intersect(desired, screen.WorkingArea);
-                    if (intersection.Width >= Theme.S(120) && intersection.Height >= Theme.S(80))
-                    {
-                        Location = new Point(config.Left, config.Top);
-                        placed = true;
-                        break;
-                    }
+                    int x = Math.Min(Math.Max(config.Left, wa.Left), Math.Max(wa.Left, wa.Right - Width));
+                    int y = Math.Min(Math.Max(config.Top, wa.Top), Math.Max(wa.Top, wa.Bottom - Height));
+                    Location = new Point(x, y);
+                    placed = true;
                 }
             }
             if (!placed) PlaceDefault();
@@ -422,6 +448,8 @@ namespace LiteTranslate
             config.HasPosition = true;
             config.Left = Left;
             config.Top = Top;
+            config.WindowWidth = Math.Round(Width / (double)Theme.Scale, 2);
+            config.WindowHeight = Math.Round(Height / (double)Theme.Scale, 2);
             config.TopMost = TopMost;
             config.Save();
         }
@@ -438,6 +466,7 @@ namespace LiteTranslate
             get
             {
                 CreateParams cp = base.CreateParams;
+                cp.Style |= 0x00040000; // WS_THICKFRAME: enables native edge/corner resizing for the borderless window
                 cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
                 return cp;
             }
@@ -452,6 +481,21 @@ namespace LiteTranslate
             using (Pen pen = new Pen(Theme.Border, 1f))
             {
                 e.Graphics.DrawPath(pen, path);
+            }
+
+            // Small diagonal grip at the bottom-right hints that the window can
+            // be resized by dragging its edges or corners.
+            int gx = ClientSize.Width - Theme.S(7);
+            int gy = ClientSize.Height - Theme.S(7);
+            using (Pen gripPen = new Pen(Color.FromArgb(170, Theme.Faint), 1.4f))
+            {
+                gripPen.StartCap = LineCap.Round;
+                gripPen.EndCap = LineCap.Round;
+                for (int i = 0; i < 3; i++)
+                {
+                    int off = Theme.S(4 + i * 3);
+                    e.Graphics.DrawLine(gripPen, gx - off, gy, gx, gy - off);
+                }
             }
         }
 
@@ -474,7 +518,7 @@ namespace LiteTranslate
 
         private void ApplyWindowChrome()
         {
-            bool roundedByDwm = false;
+            roundedByDwm = false;
             try
             {
                 int preference = 2; // DWMWCP_ROUND
@@ -487,13 +531,64 @@ namespace LiteTranslate
 
             if (!roundedByDwm)
             {
-                using (GraphicsPath path = Theme.RoundRect(new RectangleF(0, 0, Width, Height), Theme.S(12)))
-                {
-                    Region old = Region;
-                    Region = new Region(path);
-                    if (old != null) old.Dispose();
-                }
+                UpdateRoundedRegion();
             }
+        }
+
+        private void UpdateRoundedRegion()
+        {
+            if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
+            using (GraphicsPath path = Theme.RoundRect(new RectangleF(0, 0, Width, Height), Theme.S(12)))
+            {
+                Region old = Region;
+                Region = new Region(path);
+                if (old != null) old.Dispose();
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (footerLabel == null) return;
+            LayoutControls();
+            if (config != null)
+            {
+                config.WindowWidth = Math.Round(Math.Max(440.0, Width / (double)Theme.Scale), 2);
+                config.WindowHeight = Math.Round(Math.Max(380.0, Height / (double)Theme.Scale), 2);
+            }
+            if (IsHandleCreated && !roundedByDwm) UpdateRoundedRegion();
+            Invalidate();
+        }
+
+        private int HitTestResize(IntPtr lParam)
+        {
+            int raw = lParam.ToInt32();
+            int screenX = unchecked((short)(raw & 0xFFFF));
+            int screenY = unchecked((short)((raw >> 16) & 0xFFFF));
+            Point p = PointToClient(new Point(screenX, screenY));
+            int W = ClientSize.Width;
+            int H = ClientSize.Height;
+            int edge = Theme.S(6);
+            int corner = Theme.S(13);
+
+            bool left = p.X <= edge;
+            bool right = p.X >= W - edge;
+            bool top = p.Y <= edge;
+            bool bottom = p.Y >= H - edge;
+            bool leftCorner = p.X <= corner;
+            bool rightCorner = p.X >= W - corner;
+            bool topCorner = p.Y <= corner;
+            bool bottomCorner = p.Y >= H - corner;
+
+            if (leftCorner && topCorner) return Native.HTTOPLEFT;
+            if (rightCorner && topCorner) return Native.HTTOPRIGHT;
+            if (leftCorner && bottomCorner) return Native.HTBOTTOMLEFT;
+            if (rightCorner && bottomCorner) return Native.HTBOTTOMRIGHT;
+            if (left) return Native.HTLEFT;
+            if (right) return Native.HTRIGHT;
+            if (top) return Native.HTTOP;
+            if (bottom) return Native.HTBOTTOM;
+            return Native.HTCLIENT;
         }
 
         private void RegisterHotkeys()
@@ -541,6 +636,15 @@ namespace LiteTranslate
             {
                 ToggleWindow();
                 return;
+            }
+            if (m.Msg == Native.WM_NCHITTEST)
+            {
+                int hit = HitTestResize(m.LParam);
+                if (hit != Native.HTCLIENT)
+                {
+                    m.Result = new IntPtr(hit);
+                    return;
+                }
             }
             base.WndProc(ref m);
         }
@@ -619,13 +723,17 @@ namespace LiteTranslate
             ToolStripMenuItem hideItem = new ToolStripMenuItem("隐藏窗口");
             hideItem.Click += delegate { HideWindow(); };
 
-            ToolStripMenuItem resetItem = new ToolStripMenuItem("重置窗口位置");
+            ToolStripMenuItem resetItem = new ToolStripMenuItem("重置窗口位置和大小");
             resetItem.Click += delegate
             {
+                Size = new Size(Theme.S(440), Theme.S(380));
+                config.WindowWidth = 440.0;
+                config.WindowHeight = 380.0;
                 PlaceDefault();
                 config.Save();
                 if (!Visible) ShowWindow(false);
-                SetStatus("窗口位置已重置", Theme.Muted);
+                LayoutControls();
+                SetStatus("窗口位置和大小已重置", Theme.Muted);
             };
 
             engineMenu = new ToolStripMenuItem("翻译引擎");

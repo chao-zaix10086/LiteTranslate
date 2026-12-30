@@ -13,6 +13,16 @@ namespace LiteTranslate
 
         public const int WM_NCLBUTTONDOWN = 0x00A1;
         public const int HTCAPTION = 0x0002;
+        public const int WM_NCHITTEST = 0x0084;
+        public const int HTCLIENT = 0x0001;
+        public const int HTLEFT = 10;
+        public const int HTRIGHT = 11;
+        public const int HTTOP = 12;
+        public const int HTTOPLEFT = 13;
+        public const int HTTOPRIGHT = 14;
+        public const int HTBOTTOM = 15;
+        public const int HTBOTTOMLEFT = 16;
+        public const int HTBOTTOMRIGHT = 17;
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -17,6 +18,9 @@ namespace LiteTranslateUiTests
         private static int failures;
         private static MainForm form;
         private static string buildDir;
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
         [STAThread]
         private static int Main(string[] args)
@@ -55,10 +59,13 @@ namespace LiteTranslateUiTests
             RoundedButton btnCopy = (RoundedButton)Field("btnCopy");
             RoundedButton btnClear = (RoundedButton)Field("btnClear");
             RoundedButton btnPin = (RoundedButton)Field("btnPin");
+            RoundedButton btnAuto = (RoundedButton)Field("btnAuto");
             RoundedButton btnEnZh = (RoundedButton)Field("btnEnZh");
             RoundedButton btnZhEn = (RoundedButton)Field("btnZhEn");
             Label inputHint = (Label)Field("inputHint");
             Label outputHint = (Label)Field("outputHint");
+            RoundedPanel inputPanel = (RoundedPanel)Field("inputPanel");
+            RoundedPanel outputPanel = (RoundedPanel)Field("outputPanel");
 
             Check("input hint visible when empty", inputHint.Visible);
             Check("copy disabled while output empty", !btnCopy.Enabled);
@@ -202,11 +209,53 @@ namespace LiteTranslateUiTests
             Pump(150);
             Check("hotkey message shows hidden window", form.Visible);
 
+            // Free resizing: show/hide and hit-test plumbing, adaptive layout, persistence.
+            Check("minimum size is 440x380 logical pixels", form.MinimumSize == new Size(Theme.S(440), Theme.S(380)),
+                "MinimumSize=" + form.MinimumSize);
+            Check("window has WS_THICKFRAME for native edge resizing", (GetWindowLong(form.Handle, -16) & 0x00040000) != 0);
+            Check("hit-test at bottom-right returns HTBOTTOMRIGHT", HitTestAt(form, form.Width - 2, form.Height - 2) == 17,
+                "got " + HitTestAt(form, form.Width - 2, form.Height - 2));
+            Check("hit-test at left edge returns HTLEFT", HitTestAt(form, 1, form.Height / 2) == 10,
+                "got " + HitTestAt(form, 1, form.Height / 2));
+            Check("hit-test in center returns HTCLIENT", HitTestAt(form, form.Width / 2, form.Height / 2) == 1,
+                "got " + HitTestAt(form, form.Width / 2, form.Height / 2));
+
+            int inputWidthBefore = input.Width;
+            int inputHeightBefore = input.Height;
+            int outputHeightBefore = output.Height;
+            int outputWidthBefore = output.Width;
+            form.Size = new Size(Theme.S(820), Theme.S(680));
+            form.Location = new Point(Theme.S(60), Theme.S(40));
+            Pump(200);
+            Check("window can be enlarged", form.Width == Theme.S(820) && form.Height == Theme.S(680),
+                "size=" + form.Size);
+            Check("input box widens and grows taller", input.Width > inputWidthBefore && input.Height > inputHeightBefore,
+                "before=" + inputWidthBefore + "x" + inputHeightBefore + " after=" + input.Width + "x" + input.Height);
+            Check("output box grows too", output.Width > outputWidthBefore && output.Height > outputHeightBefore,
+                "before=" + outputWidthBefore + "x" + outputHeightBefore + " after=" + output.Width + "x" + output.Height);
+            Check("panels stay ordered and inside window after enlarging", inputPanel.Top < outputPanel.Top
+                && AllControlsInside(form), "inputPanel=" + inputPanel.Bounds + " outputPanel=" + outputPanel.Bounds);
+            Check("enlarged size is recorded in config", cfg.WindowWidth >= 810 && cfg.WindowHeight >= 670,
+                "cfg=" + cfg.WindowWidth + "x" + cfg.WindowHeight);
+
+            btnAuto.PerformClick();
+            Pump(50);
+            input.Text = "A lightweight translation window should stay out of your way. "
+                + "Paste a paragraph here and press Ctrl+Enter to translate it. "
+                + "You can drag any edge or corner to make the window larger, and both text areas grow with it.";
+            btnTranslate.PerformClick();
+            completed = WaitTranslationComplete(30000);
+            Check("translation still works after enlarging", completed && ContainsHan(output.Text), "status=" + status.Text);
+            TakeShot("ui-large.png");
+
             // Settings round-trip.
             string savedDirection = cfg.Direction.ToString();
             cfg.Save();
             AppConfig reloaded = AppConfig.Load();
             Check("config round-trip direction", reloaded.Direction.ToString() == savedDirection, "direction=" + reloaded.Direction);
+            Check("config round-trip window size", Math.Abs(reloaded.WindowWidth - cfg.WindowWidth) < 0.01
+                && Math.Abs(reloaded.WindowHeight - cfg.WindowHeight) < 0.01,
+                "reloaded=" + reloaded.WindowWidth + "x" + reloaded.WindowHeight + " cfg=" + cfg.WindowWidth + "x" + cfg.WindowHeight);
             Check("config file has no autostart key", !File.ReadAllText(AppConfig.ConfigPath).Contains("utostart") && !File.ReadAllText(AppConfig.ConfigPath).Contains("Run"));
 
             // Closing the form via the X path hides; ExitApplication really exits.
@@ -246,6 +295,13 @@ namespace LiteTranslateUiTests
             MethodInfo method = typeof(MainForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic);
             object[] args = new object[] { new Message(), keys };
             method.Invoke(form, args);
+        }
+
+        private static int HitTestAt(Form f, int clientX, int clientY)
+        {
+            Point screen = f.PointToScreen(new Point(clientX, clientY));
+            int lParam = ((screen.Y & 0xFFFF) << 16) | (screen.X & 0xFFFF);
+            return Native.SendMessage(f.Handle, Native.WM_NCHITTEST, IntPtr.Zero, new IntPtr(lParam)).ToInt32();
         }
 
         private static void TakeShot(string name)

@@ -46,6 +46,8 @@ namespace LiteTranslate
         public bool HasPosition = false;
         public int Left = 0;
         public int Top = 0;
+        public double WindowWidth = 440.0;
+        public double WindowHeight = 380.0;
 
         public static string DataDir
         {
@@ -101,6 +103,15 @@ namespace LiteTranslate
                     {
                         cfg.HasPosition = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
                     }
+                    else if (key == "windowwidth" || key == "windowheight")
+                    {
+                        double d;
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && d > 0)
+                        {
+                            if (key == "windowwidth") cfg.WindowWidth = d;
+                            else cfg.WindowHeight = d;
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -123,6 +134,8 @@ namespace LiteTranslate
                 lines.Add("HasPosition=" + (HasPosition ? "1" : "0"));
                 lines.Add("Left=" + Left.ToString(CultureInfo.InvariantCulture));
                 lines.Add("Top=" + Top.ToString(CultureInfo.InvariantCulture));
+                lines.Add("WindowWidth=" + WindowWidth.ToString("0.##", CultureInfo.InvariantCulture));
+                lines.Add("WindowHeight=" + WindowHeight.ToString("0.##", CultureInfo.InvariantCulture));
                 File.WriteAllLines(ConfigPath, lines.ToArray(), Encoding.UTF8);
             }
             catch (Exception ex)
