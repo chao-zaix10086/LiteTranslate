@@ -18,6 +18,8 @@ namespace LiteTranslate
 
         private NotifyIcon tray;
         private ContextMenuStrip trayMenu;
+        private Timer trayClickTimer;
+        private bool trayClickPending;
         private ToolStripMenuItem engineMenu;
         private ToolStripMenuItem[] engineItems;
         private ToolTip tip;
@@ -610,9 +612,12 @@ namespace LiteTranslate
         private void InitializeTray()
         {
             trayMenu = new ContextMenuStrip();
-            ToolStripMenuItem showItem = new ToolStripMenuItem("显示 / 隐藏");
+            ToolStripMenuItem showItem = new ToolStripMenuItem("显示窗口");
             showItem.Font = new Font(showItem.Font, FontStyle.Bold);
-            showItem.Click += delegate { ToggleWindow(); };
+            showItem.Click += delegate { ShowWindow(true); };
+
+            ToolStripMenuItem hideItem = new ToolStripMenuItem("隐藏窗口");
+            hideItem.Click += delegate { HideWindow(); };
 
             ToolStripMenuItem resetItem = new ToolStripMenuItem("重置窗口位置");
             resetItem.Click += delegate
@@ -636,6 +641,7 @@ namespace LiteTranslate
             quitItem.Click += delegate { ExitApplication(); };
 
             trayMenu.Items.Add(showItem);
+            trayMenu.Items.Add(hideItem);
             trayMenu.Items.Add(resetItem);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(engineMenu);
@@ -644,11 +650,39 @@ namespace LiteTranslate
 
             tray = new NotifyIcon();
             tray.Icon = appIcon;
-            tray.Text = "轻译 LiteTranslate";
+            tray.Text = "轻译 LiteTranslate（左键显示/隐藏）";
             tray.ContextMenuStrip = trayMenu;
             tray.Visible = true;
-            tray.DoubleClick += delegate { ToggleWindow(); };
+            tray.MouseClick += TrayMouseClick;
+
+            trayClickTimer = new Timer();
+            trayClickTimer.Interval = 180;
+            trayClickTimer.Tick += TrayClickTimer_Tick;
             UpdateEngineChecks();
+        }
+
+        private void TrayMouseClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (trayClickPending)
+            {
+                // The second click of a double-click: treat the pair as one toggle.
+                trayClickTimer.Stop();
+                trayClickPending = false;
+                ToggleWindow();
+                return;
+            }
+            trayClickPending = true;
+            trayClickTimer.Stop();
+            trayClickTimer.Start();
+        }
+
+        private void TrayClickTimer_Tick(object sender, EventArgs e)
+        {
+            trayClickTimer.Stop();
+            if (!trayClickPending) return;
+            trayClickPending = false;
+            ToggleWindow();
         }
 
         private ToolStripMenuItem CreateEngineItem(string text, EngineMode mode)
@@ -924,6 +958,12 @@ namespace LiteTranslate
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (trayClickTimer != null)
+            {
+                trayClickTimer.Stop();
+                trayClickTimer.Dispose();
+                trayClickTimer = null;
+            }
             if (tray != null)
             {
                 tray.Visible = false;

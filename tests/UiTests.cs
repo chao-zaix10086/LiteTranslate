@@ -80,6 +80,8 @@ namespace LiteTranslateUiTests
             NotifyIcon tray = (NotifyIcon)Field("tray");
             ContextMenuStrip trayMenu = (ContextMenuStrip)Field("trayMenu");
             Check("tray icon visible while running", tray != null && tray.Visible);
+            Check("tray menu has explicit show/hide items", trayMenu.Items.Count >= 2
+                && trayMenu.Items[0].Text == "显示窗口" && trayMenu.Items[1].Text == "隐藏窗口");
             Check("tray menu has no autostart entry", !MenuContains(trayMenu, "自启") && !MenuContains(trayMenu, "开机"));
             Check("no autostart registry value was written", ReadRunValue() == runKeyValueBefore, "Run\\LiteTranslate=" + ReadRunValue());
 
@@ -169,10 +171,33 @@ namespace LiteTranslateUiTests
             Pump(40);
             Check("engine menu returns to Auto", cfg.Engine == EngineMode.Auto, "engine=" + cfg.Engine);
 
-            // Esc hides; WM_HOTKEY brings it back.
+            // Esc hides; a single left click on the tray icon brings it back.
             InvokeProcessCmdKey(Keys.Escape);
             Pump(100);
             Check("Esc hides window", !form.Visible);
+
+            MethodInfo trayClick = typeof(MainForm).GetMethod("TrayMouseClick", BindingFlags.Instance | BindingFlags.NonPublic);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
+            Pump(350);
+            Check("single left click on tray shows hidden window", form.Visible);
+
+            // A quick double-click must still toggle only once (otherwise the second click would hide it again).
+            InvokeProcessCmdKey(Keys.Escape);
+            Pump(100);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
+            Pump(30);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0) });
+            Pump(350);
+            Check("quick double click on tray toggles only once and shows window", form.Visible);
+
+            // A right click should not go through the left-click toggle path.
+            InvokeProcessCmdKey(Keys.Escape);
+            Pump(100);
+            trayClick.Invoke(form, new object[] { tray, new MouseEventArgs(MouseButtons.Right, 1, 0, 0, 0) });
+            Pump(300);
+            Check("right click does not toggle window via left-click path", !form.Visible);
+
+            // WM_HOTKEY brings it back as well.
             Native.SendMessage(form.Handle, Native.WM_HOTKEY, new IntPtr(0x4C54), IntPtr.Zero);
             Pump(150);
             Check("hotkey message shows hidden window", form.Visible);
