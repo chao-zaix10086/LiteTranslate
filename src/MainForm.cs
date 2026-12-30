@@ -752,6 +752,9 @@ namespace LiteTranslate
                 SetStatus("窗口位置和大小已重置", Theme.Muted);
             };
 
+            ToolStripMenuItem shortcutItem = new ToolStripMenuItem("创建桌面快捷方式");
+            shortcutItem.Click += delegate { CreateShortcutFromTray(); };
+
             engineMenu = new ToolStripMenuItem("翻译引擎");
             engineItems = new ToolStripMenuItem[3];
             string[] labels = new string[] { "自动（Google → MyMemory）", "Google", "MyMemory" };
@@ -767,6 +770,7 @@ namespace LiteTranslate
             trayMenu.Items.Add(showItem);
             trayMenu.Items.Add(hideItem);
             trayMenu.Items.Add(resetItem);
+            trayMenu.Items.Add(shortcutItem);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(engineMenu);
             trayMenu.Items.Add(new ToolStripSeparator());
@@ -807,6 +811,156 @@ namespace LiteTranslate
             if (!trayClickPending) return;
             trayClickPending = false;
             ToggleWindow();
+        }
+
+        internal static string DesktopShortcutPath
+        {
+            get
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "轻译.lnk");
+            }
+        }
+
+        internal static bool CreateShortcutFile(string shortcutPath, string exePath, out string error)
+        {
+            error = null;
+            object shell = null;
+            object shortcut = null;
+            try
+            {
+                string directory = Path.GetDirectoryName(shortcutPath);
+                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
+
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null)
+                {
+                    error = "系统不支持 WScript.Shell";
+                    return false;
+                }
+                shell = Activator.CreateInstance(shellType);
+                shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { shortcutPath });
+                Type shortcutType = shortcut.GetType();
+                shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exePath });
+                shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { Path.GetDirectoryName(exePath) ?? string.Empty });
+                shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { exePath + ",0" });
+                shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "轻译 - 中英双向翻译悬浮窗" });
+                shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, new object[0]);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Log.Write("create-shortcut", ex);
+                return false;
+            }
+            finally
+            {
+                if (shortcut != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shortcut); } catch { }
+                }
+                if (shell != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shell); } catch { }
+                }
+            }
+        }
+
+        internal static string GetShortcutTarget(string shortcutPath)
+        {
+            object shell = null;
+            object shortcut = null;
+            try
+            {
+                if (!File.Exists(shortcutPath)) return null;
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return null;
+                shell = Activator.CreateInstance(shellType);
+                shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { shortcutPath });
+                object target = shortcut.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, shortcut, null);
+                return Convert.ToString(target);
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (shortcut != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shortcut); } catch { }
+                }
+                if (shell != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shell); } catch { }
+                }
+            }
+        }
+
+        internal bool DesktopShortcutIsCurrent()
+        {
+            try
+            {
+                string target = GetShortcutTarget(DesktopShortcutPath);
+                if (string.IsNullOrEmpty(target)) return false;
+                return string.Equals(Path.GetFullPath(target), Path.GetFullPath(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Called once on a normal first launch. The shortcut is only created after
+        /// the user explicitly says yes (or via the tray menu); nothing is silent.
+        /// </summary>
+        public void PromptForShortcutIfNeeded()
+        {
+            if (config.ShortcutPrompted) return;
+            if (DesktopShortcutIsCurrent())
+            {
+                config.ShortcutPrompted = true;
+                config.Save();
+                return;
+            }
+
+            DialogResult choice = MessageBox.Show(
+                this,
+                "要在桌面创建一个「轻译」快捷方式吗？\n\n只会创建桌面快捷方式，不会开机自启；以后也可以在托盘右键菜单里随时创建。",
+                "轻译 LiteTranslate",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button1);
+
+            if (choice == DialogResult.Yes)
+            {
+                string error;
+                if (!CreateShortcutFile(DesktopShortcutPath, Application.ExecutablePath, out error))
+                {
+                    MessageBox.Show(this, "创建桌面快捷方式失败：\n" + (error ?? "未知错误"),
+                        "轻译 LiteTranslate", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            config.ShortcutPrompted = true;
+            config.Save();
+        }
+
+        private void CreateShortcutFromTray()
+        {
+            string error;
+            if (CreateShortcutFile(DesktopShortcutPath, Application.ExecutablePath, out error))
+            {
+                config.ShortcutPrompted = true;
+                config.Save();
+                SetStatus("已创建桌面快捷方式「轻译」", Theme.Success);
+                try { tray.ShowBalloonTip(2200, "轻译", "已创建桌面快捷方式「轻译」", ToolTipIcon.Info); } catch { }
+            }
+            else
+            {
+                if (!Visible) ShowWindow(false);
+                SetStatus("创建快捷方式失败：" + (error ?? "未知错误"), Theme.Danger);
+            }
         }
 
         private ToolStripMenuItem CreateEngineItem(string text, EngineMode mode)

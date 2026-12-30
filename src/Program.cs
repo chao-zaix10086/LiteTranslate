@@ -76,6 +76,7 @@ namespace LiteTranslate
                 AppConfig config = AppConfig.Load();
                 MainForm form = new MainForm(config);
                 form.ShowWindow(false);
+                form.PromptForShortcutIfNeeded();
                 Application.Run(new TrayAppContext(form));
                 GC.KeepAlive(mutex);
             }

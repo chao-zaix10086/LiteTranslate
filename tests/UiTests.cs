@@ -104,8 +104,32 @@ namespace LiteTranslateUiTests
             Check("tray icon visible while running", tray != null && tray.Visible);
             Check("tray menu has explicit show/hide items", trayMenu.Items.Count >= 2
                 && trayMenu.Items[0].Text == "显示窗口" && trayMenu.Items[1].Text == "隐藏窗口");
+            Check("tray menu offers creating a desktop shortcut", trayMenu.Items.Count >= 4
+                && trayMenu.Items[3].Text == "创建桌面快捷方式");
             Check("tray menu has no autostart entry", !MenuContains(trayMenu, "自启") && !MenuContains(trayMenu, "开机"));
             Check("no autostart registry value was written", ReadRunValue() == runKeyValueBefore, "Run\\LiteTranslate=" + ReadRunValue());
+
+            // Shortcut creation is tested in a temp directory so the real Desktop is never touched.
+            string tempShortcutDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "shortcut-test");
+            string tempShortcut = Path.Combine(tempShortcutDir, "轻译.lnk");
+            try
+            {
+                if (Directory.Exists(tempShortcutDir)) Directory.Delete(tempShortcutDir, true);
+                string shortcutError;
+                bool created = MainForm.CreateShortcutFile(tempShortcut, Application.ExecutablePath, out shortcutError);
+                Check("shortcut file can be created", created && File.Exists(tempShortcut), "error=" + shortcutError);
+                string target = MainForm.GetShortcutTarget(tempShortcut);
+                Check("shortcut points to the running exe", string.Equals(Path.GetFullPath(target ?? string.Empty),
+                    Path.GetFullPath(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase), "target=" + target);
+            }
+            catch (Exception ex)
+            {
+                Fail("shortcut test exception: " + ex.Message);
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempShortcutDir)) Directory.Delete(tempShortcutDir, true); } catch { }
+            }
 
             // Translation 1: English -> Chinese via button.
             input.Text = "Hello, world! This is a lightweight translator test.";
@@ -271,9 +295,11 @@ namespace LiteTranslateUiTests
 
             // Settings round-trip.
             string savedDirection = cfg.Direction.ToString();
+            cfg.ShortcutPrompted = true;
             cfg.Save();
             AppConfig reloaded = AppConfig.Load();
             Check("config round-trip direction", reloaded.Direction.ToString() == savedDirection, "direction=" + reloaded.Direction);
+            Check("config round-trip shortcut prompt flag", reloaded.ShortcutPrompted, "ShortcutPrompted=" + reloaded.ShortcutPrompted);
             Check("config round-trip window size", Math.Abs(reloaded.WindowWidth - cfg.WindowWidth) < 0.01
                 && Math.Abs(reloaded.WindowHeight - cfg.WindowHeight) < 0.01,
                 "reloaded=" + reloaded.WindowWidth + "x" + reloaded.WindowHeight + " cfg=" + cfg.WindowWidth + "x" + cfg.WindowHeight);

@@ -48,6 +48,7 @@ namespace LiteTranslate
         public int Top = 0;
         public double WindowWidth = 440.0;
         public double WindowHeight = 380.0;
+        public bool ShortcutPrompted = false;
 
         public static string DataDir
         {
@@ -112,6 +113,10 @@ namespace LiteTranslate
                             else cfg.WindowHeight = d;
                         }
                     }
+                    else if (key == "shortcutprompted")
+                    {
+                        cfg.ShortcutPrompted = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
                 }
             }
             catch (Exception ex)
@@ -136,6 +141,7 @@ namespace LiteTranslate
                 lines.Add("Top=" + Top.ToString(CultureInfo.InvariantCulture));
                 lines.Add("WindowWidth=" + WindowWidth.ToString("0.##", CultureInfo.InvariantCulture));
                 lines.Add("WindowHeight=" + WindowHeight.ToString("0.##", CultureInfo.InvariantCulture));
+                lines.Add("ShortcutPrompted=" + (ShortcutPrompted ? "1" : "0"));
                 File.WriteAllLines(ConfigPath, lines.ToArray(), Encoding.UTF8);
             }
             catch (Exception ex)
