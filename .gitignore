@@ -1,0 +1,13 @@
+# Build outputs and local test artifacts
+build/
+*.log
+*.tmp
+*.user
+
+# Local handoff / internal notes
+情报.md
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store
