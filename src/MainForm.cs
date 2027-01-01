@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace LiteTranslate
 {
-    internal sealed class MainForm : Form
+    internal sealed class MainForm : Form, IMessageFilter
     {
         private const int HotkeyId = 0x4C54;
 
@@ -71,6 +71,7 @@ namespace LiteTranslate
             if (appIcon != null) Icon = appIcon;
 
             InitializeControls();
+            Application.AddMessageFilter(this);
             MinimumSize = new Size(Theme.S(440), Theme.S(380));
             ApplyInitialBounds();
             TopMost = config.TopMost;
@@ -154,7 +155,7 @@ namespace LiteTranslate
             inputPanel.FillColor = Theme.Surface;
             inputPanel.BorderColor = Theme.Border;
 
-            inputBox = new TextBox();
+            inputBox = new WheelTextBox();
             inputBox.Multiline = true;
             inputBox.BorderStyle = BorderStyle.None;
             inputBox.ScrollBars = ScrollBars.None;
@@ -643,6 +644,29 @@ namespace LiteTranslate
             {
                 footerLabel.Text = "热键被占用，请用托盘图标  ·  Ctrl+Enter 翻译";
             }
+        }
+
+        /// <summary>
+        /// Route mouse-wheel messages to whichever text area is under the cursor,
+        /// even when the other text area currently owns keyboard focus.
+        /// </summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != Native.WM_MOUSEWHEEL || !Visible || !ContainsFocus) return false;
+            Point cursor = Cursor.Position;
+            if (inputBox != null && inputBox.IsHandleCreated
+                && inputBox.RectangleToScreen(inputBox.ClientRectangle).Contains(cursor))
+            {
+                Native.SendMessage(inputBox.Handle, Native.WM_MOUSEWHEEL, m.WParam, m.LParam);
+                return true;
+            }
+            if (outputBox != null && outputBox.IsHandleCreated
+                && outputBox.RectangleToScreen(outputBox.ClientRectangle).Contains(cursor))
+            {
+                Native.SendMessage(outputBox.Handle, Native.WM_MOUSEWHEEL, m.WParam, m.LParam);
+                return true;
+            }
+            return false;
         }
 
         protected override void WndProc(ref Message m)
@@ -1228,6 +1252,7 @@ namespace LiteTranslate
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            Application.RemoveMessageFilter(this);
             if (tray != null)
             {
                 tray.Visible = false;

@@ -309,6 +309,29 @@ namespace LiteTranslateUiTests
             Check("translation still works after enlarging", completed && ContainsHan(output.Text), "status=" + status.Text);
             TakeShot("ui-large.png");
 
+            // Mouse wheel must scroll the first (input) box even though it has no visible scrollbar.
+            StringBuilder manyLines = new StringBuilder();
+            for (int i = 1; i <= 45; i++)
+            {
+                manyLines.Append("Line ").Append(i).Append(" - the quick brown fox jumps over the lazy dog.\r\n");
+            }
+            input.Text = manyLines.ToString();
+            input.Focus();
+            input.Select(0, 0);
+            input.ScrollToCaret();
+            Pump(120);
+            int firstBefore = FirstVisibleLine(input);
+            SendWheelTo(input, -120);
+            Pump(80);
+            int firstAfterDown = FirstVisibleLine(input);
+            Check("mouse wheel down scrolls the input box", firstAfterDown > firstBefore,
+                "before=" + firstBefore + " after=" + firstAfterDown);
+            SendWheelTo(input, 120);
+            Pump(80);
+            int firstAfterUp = FirstVisibleLine(input);
+            Check("mouse wheel up scrolls the input box back", firstAfterUp < firstAfterDown,
+                "afterDown=" + firstAfterDown + " afterUp=" + firstAfterUp);
+
             // Settings round-trip.
             string savedDirection = cfg.Direction.ToString();
             cfg.ShortcutPrompted = true;
@@ -365,6 +388,19 @@ namespace LiteTranslateUiTests
             Point screen = f.PointToScreen(new Point(clientX, clientY));
             int lParam = ((screen.Y & 0xFFFF) << 16) | (screen.X & 0xFFFF);
             return Native.SendMessage(f.Handle, Native.WM_NCHITTEST, IntPtr.Zero, new IntPtr(lParam)).ToInt32();
+        }
+
+        private static int FirstVisibleLine(Control c)
+        {
+            return Native.SendMessage(c.Handle, Native.EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        }
+
+        private static void SendWheelTo(Control c, int delta)
+        {
+            int wParam = (delta & 0xFFFF) << 16;
+            Point p = c.PointToScreen(new Point(c.Width / 2, c.Height / 2));
+            int lParam = ((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF);
+            Native.SendMessage(c.Handle, Native.WM_MOUSEWHEEL, new IntPtr(wParam), new IntPtr(lParam));
         }
 
         private static void TakeShot(string name)

@@ -5,6 +5,37 @@ using System.Windows.Forms;
 
 namespace LiteTranslate
 {
+    /// <summary>
+    /// Multiline TextBox without a visible scrollbar whose mouse wheel still scrolls
+    /// the view vertically. The native Edit control ignores WM_MOUSEWHEEL when it
+    /// has no scrollbar, so we translate wheel notches into EM_LINESCROLL.
+    /// </summary>
+    internal sealed class WheelTextBox : TextBox
+    {
+        private int wheelRemainder;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_MOUSEWHEEL)
+            {
+                int delta = unchecked((short)((long)m.WParam.ToInt64() >> 16));
+                wheelRemainder += delta;
+                int notches = wheelRemainder / 120;
+                if (notches != 0)
+                {
+                    wheelRemainder -= notches * 120;
+                    int linesPerNotch = SystemInformation.MouseWheelScrollLines;
+                    if (linesPerNotch <= 0) linesPerNotch = 3;
+                    // Wheel up (positive delta) scrolls toward the beginning of the text.
+                    int lines = -notches * linesPerNotch;
+                    Native.SendMessage(Handle, Native.EM_LINESCROLL, IntPtr.Zero, new IntPtr(lines));
+                }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
     internal sealed class RoundedPanel : Panel
     {
         public int Radius = 12;

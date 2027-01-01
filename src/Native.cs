@@ -14,6 +14,9 @@ namespace LiteTranslate
         public const int WM_NCLBUTTONDOWN = 0x00A1;
         public const int HTCAPTION = 0x0002;
         public const int WM_NCHITTEST = 0x0084;
+        public const int WM_MOUSEWHEEL = 0x020A;
+        public const int EM_LINESCROLL = 0x00B6;
+        public const int EM_GETFIRSTVISIBLELINE = 0x00CE;
         public const int HTCLIENT = 0x0001;
         public const int HTLEFT = 10;
         public const int HTRIGHT = 11;
